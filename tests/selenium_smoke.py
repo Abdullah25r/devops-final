@@ -10,6 +10,7 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait, Select
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import StaleElementReferenceException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from common import ROOT, now, read_env, write_report
@@ -44,7 +45,8 @@ def main():
     try:
         driver = webdriver.Chrome(service=service, options=options)
         driver.set_page_load_timeout(60)
-        wait = WebDriverWait(driver, 40)
+        # React can replace elements while they are being read. Look them up again.
+        wait = WebDriverWait(driver, 40, ignored_exceptions=[StaleElementReferenceException])
         driver.get(base + "/products")
         wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, '[data-testid="products-heading"]')))
         wait.until(lambda browser: len(browser.find_elements(By.CSS_SELECTOR, '[data-testid="product-card"]')) >= 2)
@@ -139,6 +141,11 @@ def main():
     except Exception as error:
         report["result"] = "FAIL"
         report["error"] = str(error)
+        if os.environ.get("GITHUB_ACTIONS"):
+            import traceback
+            line = [f.lineno for f in traceback.extract_tb(error.__traceback__) if f.filename.endswith("selenium_smoke.py")]
+            detail = str(error).splitlines()[0][:300] if str(error) else ""
+            print(f"::error title=Selenium failed::{type(error).__name__} at lines {line} after {len(report['checks'])} passed checks: {detail}")
         if driver:
             driver.save_screenshot(str(screenshots / "failure.png"))
         raise
