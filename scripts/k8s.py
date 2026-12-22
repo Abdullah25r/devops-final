@@ -20,7 +20,7 @@ def deploy():
     secret(env)
     run(["kubectl", "apply", "-k", ROOT / "k8s"])
     for target in ("statefulset/db", "deployment/api", "deployment/web"):
-        run(["kubectl", "-n", NS, "rollout", "status", target, "--timeout=240s"])
+        run(["kubectl", "-n", NS, "rollout", "status", target, "--timeout=900s"])
     status()
 
 def status():
