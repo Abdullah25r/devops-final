@@ -1,0 +1,10 @@
+[
+  {"id":1,"category":"pods","name":"TimePods Air One","price":3999,"description":"Wireless everyday earbuds with a compact charging case.","image":"/img/pods1.webp","color":"White","features":"Wireless audio, charging case, touch controls"},
+  {"id":2,"category":"pods","name":"TimePods Air Plus","price":4999,"description":"Comfortable earbuds for study sessions, music and calls.","image":"/img/pods2.webp","color":"Black","features":"Wireless audio, lightweight fit, charging case"},
+  {"id":3,"category":"watch","name":"TimePods Smart Watch","price":6999,"description":"An everyday smartwatch with a clear display and comfortable strap.","image":"/img/w-1.webp","color":"Black","features":"Activity display, notifications, adjustable strap"},
+  {"id":4,"category":"watch","name":"TimePods Active Watch","price":7999,"description":"A smartwatch for an active daily routine.","image":"/img/w-2.webp","color":"Silver","features":"Activity display, notifications, adjustable strap"},
+  {"id":5,"category":"headphones","name":"TimePods Studio Headphones","price":5999,"description":"Over-ear headphones for listening at your desk or on the move.","image":"/img/headphone-1.webp","color":"Black","features":"Over-ear design, padded headband, wireless audio"},
+  {"id":6,"category":"headphones","name":"TimePods Everyday Headphones","price":4499,"description":"Comfortable headphones for everyday listening.","image":"/img/headphone-2.webp","color":"Blue","features":"Over-ear design, padded earcups, wireless audio"},
+  {"id":7,"category":"extras","name":"TimePods Portable Speaker","price":2999,"description":"A compact speaker for a desk, study room or small gathering.","image":"/img/speaker.webp","color":"Black","features":"Portable design, wireless audio, rechargeable battery"},
+  {"id":8,"category":"extras","name":"TimePods Power Bank","price":3499,"description":"Portable charging for a busy day away from a wall socket.","image":"/img/powerbank-1.webp","color":"Black","features":"Portable charging, compact design, USB output"}
+]

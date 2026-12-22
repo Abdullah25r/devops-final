@@ -1,0 +1,73 @@
+name: ${COMPOSE_PROJECT_NAME:-timepods}
+services:
+  db:
+    image: timepods-db:${APP_IMAGE_TAG:-exam}
+    platform: linux/amd64
+    build:
+      context: ./db
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-timepods}
+      POSTGRES_USER: ${POSTGRES_USER:-timepods}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_env.py first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks: [private]
+    logging: &logs
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+  api:
+    image: timepods-api:${APP_IMAGE_TAG:-exam}
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: '3001'
+      PGHOST: db
+      PGPORT: '5432'
+      PGDATABASE: ${POSTGRES_DB:-timepods}
+      PGUSER: ${POSTGRES_USER:-timepods}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_env.py first}
+      PGSSLMODE: disable
+      SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:?Run python scripts/setup_env.py first}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      ADMIN_NAME: ${ADMIN_NAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run python scripts/setup_env.py first}
+      APP_INSTANCE_ID: ${APP_INSTANCE_ID:-local-demo}
+      SEED_DEMO: 'true'
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [private]
+    logging: *logs
+  web:
+    image: timepods-web:${APP_IMAGE_TAG:-exam}
+    platform: linux/amd64
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_API_URL: ''
+        REACT_APP_CLOUDINARY_CLOUD_NAME: ${REACT_APP_CLOUDINARY_CLOUD_NAME:-}
+        REACT_APP_CLOUDINARY_UPLOAD_PRESET: ${REACT_APP_CLOUDINARY_UPLOAD_PRESET:-}
+    restart: unless-stopped
+    ports: ['${HTTP_PORT:-8080}:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [private]
+    logging: *logs
+volumes:
+  pgdata:
+    name: ${COMPOSE_PROJECT_NAME:-timepods}_pgdata
+networks:
+  private:
+    driver: bridge

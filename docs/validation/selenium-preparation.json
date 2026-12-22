@@ -1,0 +1,45 @@
+{
+  "timestamp": "2026-10-24T17:07:16.555321+00:00",
+  "url": "http://localhost:8080",
+  "checks": [
+    {
+      "name": "The deployed catalogue renders product cards and its heading",
+      "result": "PASS"
+    },
+    {
+      "name": "A browser-submitted review remains after reloading the page",
+      "result": "PASS"
+    },
+    {
+      "name": "Different product IDs remain separate and the browser cart survives reload",
+      "result": "PASS"
+    },
+    {
+      "name": "Checkout submits a real order and displays its success element",
+      "result": "PASS"
+    },
+    {
+      "name": "Admin login and the server-side session work after a page reload",
+      "result": "PASS"
+    },
+    {
+      "name": "Admin product creation/deletion works with a local image and no Cloudinary account",
+      "result": "PASS"
+    },
+    {
+      "name": "The admin orders table and receipt render numeric PostgreSQL order IDs",
+      "result": "PASS"
+    },
+    {
+      "name": "Logout blocks access to the protected dashboard",
+      "result": "PASS"
+    }
+  ],
+  "test_data": "Synthetic lab records only.",
+  "instance": {
+    "instance": "embedded-pg-validation"
+  },
+  "result": "PASS",
+  "browser": "156.0.8078.47",
+  "scope": "Preparation runtime only. Re-run against Docker and the AWS ALB for exam evidence."
+}

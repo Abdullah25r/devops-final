@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-10-24T17:07:15.614479+00:00",
+  "url": "http://localhost:8080",
+  "checks": [
+    {
+      "name": "API health includes a live database check",
+      "result": "PASS"
+    },
+    {
+      "name": "Catalogue, latest products and product detail read real database records",
+      "result": "PASS"
+    },
+    {
+      "name": "Administrative data and product writes reject unauthenticated requests",
+      "result": "PASS"
+    },
+    {
+      "name": "Review submission persists and blank comments are rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "Admin login creates a usable server-side session",
+      "result": "PASS"
+    },
+    {
+      "name": "Authenticated product creation, editing and deletion",
+      "result": "PASS"
+    },
+    {
+      "name": "Invalid product prices are rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "Checkout transaction, server-side prices, payment fields and dispatch",
+      "result": "PASS"
+    },
+    {
+      "name": "Invalid checkout quantities are rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "Logout invalidates the admin session",
+      "result": "PASS"
+    }
+  ],
+  "test_data": "Synthetic records only.",
+  "instance": "embedded-pg-validation",
+  "result": "PASS",
+  "scope": "Preparation runtime only. Re-run against Docker and the AWS ALB for exam evidence."
+}

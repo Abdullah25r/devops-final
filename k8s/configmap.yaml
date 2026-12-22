@@ -1,0 +1,9 @@
+# Non-secret settings shared by the database and the API.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timepods-config
+data:
+  POSTGRES_DB: timepods
+  POSTGRES_USER: timepods
+  ADMIN_NAME: admin

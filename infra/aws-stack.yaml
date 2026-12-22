@@ -1,0 +1,288 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: TimePods DevOps exam - two Ubuntu EC2 instances, ALB, ASG and per-host Docker Compose databases.
+Parameters:
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, t3.medium, t3a.small, t3a.medium]
+  ArtifactBucket:
+    Type: String
+  ArtifactKey:
+    Type: String
+  ReleaseSha256:
+    Type: String
+    AllowedPattern: '[a-f0-9]{64}'
+  EnvironmentParameter:
+    Type: String
+    Description: SSM SecureString parameter name holding the private environment file.
+  AllowedWebCIDR:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: HTTP access to this academic demonstration. Use a client IP /32 to restrict it.
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: !Sub '${AWS::StackName}-vpc'}]
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref VPC, InternetGatewayId: !Ref InternetGateway}
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.42.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.42.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref VPC}
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  RouteAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRoutes}
+  RouteAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRoutes}
+  LoadBalancerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTP entry point for the lab.
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedWebCIDR}
+  ApplicationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only the ALB can reach the web container; use Session Manager for administration.
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref LoadBalancerSecurityGroup
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: FetchReleaseAndEnvironment
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArtifactBucket}/${ArtifactKey}'
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${EnvironmentParameter}'
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub 'ssm.${AWS::Region}.amazonaws.com'
+                    kms:CallerAccount: !Ref AWS::AccountId
+              - Effect: Allow
+                Action: cloudformation:SignalResource
+                Resource: !Ref AWS::StackId
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref InstanceRole]}
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: GatewayAttachment
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref LoadBalancerSecurityGroup]
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VPC
+      Port: 8080
+      Protocol: HTTP
+      TargetType: instance
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: {HttpCode: '200'}
+      TargetGroupAttributes:
+        - {Key: stickiness.enabled, Value: 'true'}
+        - {Key: stickiness.type, Value: lb_cookie}
+        - {Key: stickiness.lb_cookie.duration_seconds, Value: '3600'}
+        - {Key: deregistration_delay.timeout_seconds, Value: '30'}
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref TargetGroup}]
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      VersionDescription: !Ref ReleaseSha256
+      LaunchTemplateData:
+        ImageId: !Ref UbuntuAmi
+        InstanceType: !Ref InstanceType
+        Monitoring: {Enabled: true}
+        IamInstanceProfile: {Arn: !GetAtt InstanceProfile.Arn}
+        SecurityGroupIds: [!Ref ApplicationSecurityGroup]
+        MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled}
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs: {VolumeSize: 30, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        UserData:
+          Fn::Base64: !Sub |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            exec > >(tee -a /var/log/timepods-bootstrap.log | logger -t timepods-bootstrap -s 2>/dev/null) 2>&1
+            export DEBIAN_FRONTEND=noninteractive
+            export TASK_REGION='${AWS::Region}'
+            export TASK_STACK='${AWS::StackName}'
+            export TASK_BUCKET='${ArtifactBucket}'
+            export TASK_KEY='${ArtifactKey}'
+            export TASK_SHA256='${ReleaseSha256}'
+            export TASK_ENV_PARAMETER='${EnvironmentParameter}'
+            export TASK_INSTANCE_ID="$(cat /etc/hostname)"
+            signal_result() {
+              export TASK_EXIT_CODE="$1"
+              python3 - <<'PY'
+            import boto3, os
+            boto3.client('cloudformation',region_name=os.environ['TASK_REGION']).signal_resource(
+                StackName=os.environ['TASK_STACK'], LogicalResourceId='ApplicationGroup',
+                UniqueId=os.environ['TASK_INSTANCE_ID'],
+                Status='SUCCESS' if os.environ['TASK_EXIT_CODE']=='0' else 'FAILURE')
+            PY
+            }
+            trap 'task_code=$?; signal_result "$task_code" || true; exit "$task_code"' EXIT
+            apt-get update
+            apt-get install -y python3-boto3 ca-certificates curl
+            token=$(curl --fail --silent --show-error -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 21600')
+            TASK_INSTANCE_ID=$(curl --fail --silent --show-error -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/instance-id)
+            export TASK_INSTANCE_ID
+            mkdir -p /opt/timepods
+            chmod 0755 /opt/timepods
+            cd /opt/timepods
+            python3 - <<'PY'
+            import boto3, hashlib, os, tarfile
+            from pathlib import Path
+            region=os.environ['TASK_REGION']
+            archive=Path('/opt/timepods/release.tar.gz')
+            boto3.client('s3',region_name=region).download_file(os.environ['TASK_BUCKET'],os.environ['TASK_KEY'],str(archive))
+            with archive.open('rb') as f: checksum=hashlib.file_digest(f,'sha256').hexdigest()
+            if checksum != os.environ['TASK_SHA256']: raise RuntimeError('Release checksum mismatch')
+            with tarfile.open(archive) as package: package.extractall('/opt/timepods',filter='data')
+            value=boto3.client('ssm',region_name=region).get_parameter(Name=os.environ['TASK_ENV_PARAMETER'],WithDecryption=True)['Parameter']['Value']
+            env=Path('/opt/timepods/.env')
+            env.write_text(value+'\nHTTP_PORT=8080\nAPP_INSTANCE_ID='+os.environ['TASK_INSTANCE_ID']+'\n')
+            env.chmod(0o600)
+            PY
+            bash scripts/install-docker-ubuntu.sh
+            docker image load -i images.tar.gz
+            rm images.tar.gz release.tar.gz
+            cat > /etc/systemd/system/timepods.service <<'UNIT'
+            [Unit]
+            Description=TimePods Docker Compose application
+            Wants=network-online.target
+            After=network-online.target docker.service
+            Requires=docker.service
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            WorkingDirectory=/opt/timepods
+            ExecStart=/usr/bin/docker compose up -d --no-build --wait --wait-timeout 240
+            ExecStop=/usr/bin/docker compose stop
+            TimeoutStartSec=300
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            systemctl daemon-reload
+            systemctl enable --now timepods.service
+            if systemctl cat snap.amazon-ssm-agent.amazon-ssm-agent.service >/dev/null 2>&1; then
+              systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service
+            elif systemctl cat amazon-ssm-agent.service >/dev/null 2>&1; then
+              systemctl enable --now amazon-ssm-agent.service
+            else
+              curl -fsSL https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/debian_amd64/amazon-ssm-agent.deb -o /tmp/ssm-agent.deb
+              dpkg -i /tmp/ssm-agent.deb
+              systemctl enable --now amazon-ssm-agent
+            fi
+            curl --fail --retry 10 --retry-delay 3 http://localhost:8080/healthz
+            echo 'TimePods bootstrap complete.'
+  ApplicationGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: [HttpListener, InternetRoute, RouteAssociationA, RouteAssociationB]
+    CreationPolicy:
+      ResourceSignal: {Count: 2, Timeout: PT25M}
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 1
+        MaxBatchSize: 1
+        PauseTime: PT20M
+        WaitOnResourceSignals: true
+    Properties:
+      MinSize: '2'
+      DesiredCapacity: '2'
+      MaxSize: '3'
+      DefaultInstanceWarmup: 180
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 900
+      VPCZoneIdentifier: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      TargetGroupARNs: [!Ref TargetGroup]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      Tags:
+        - {Key: Name, Value: !Sub '${AWS::StackName}-application', PropagateAtLaunch: true}
+  CpuScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref ApplicationGroup
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        TargetValue: 60.0
+        PredefinedMetricSpecification: {PredefinedMetricType: ASGAverageCPUUtilization}
+Outputs:
+  ApplicationURL:
+    Value: !Sub 'http://${LoadBalancer.DNSName}'
+  AutoScalingGroupName:
+    Value: !Ref ApplicationGroup
+  TargetGroupArn:
+    Value: !Ref TargetGroup
+  LoadBalancerArn:
+    Value: !Ref LoadBalancer
+  ApplicationSecurityGroupId:
+    Value: !Ref ApplicationSecurityGroup

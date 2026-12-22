@@ -1,0 +1,14 @@
+# kubectl apply -k k8s   (create the Secret first: python scripts/k8s.py deploy)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: timepods
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - db.yaml
+  - api.yaml
+  - web.yaml
+images:
+  - {name: abdullah7073/timepods-db, newTag: latest}
+  - {name: abdullah7073/timepods-api, newTag: latest}
+  - {name: abdullah7073/timepods-web, newTag: latest}

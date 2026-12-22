@@ -1,0 +1,132 @@
+name: TimePods CI/CD
+
+# Task B2: run on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOCKERHUB_USER: abdullah7073
+
+jobs:
+  # Stage 1: build the frontend and the backend.
+  build:
+    name: 1. Build (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - {app: frontend, dir: frontend, command: npm run build}
+          - {app: backend, dir: ., command: npm run check}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: ${{ matrix.command }}
+        env:
+          CI: 'false'
+
+  # Stage 2: start all three containers and test them.
+  test:
+    name: 2. Automated tests
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install -r tests/requirements.txt
+      - name: Start frontend, backend and database
+        run: python scripts/run.py up
+      - name: API and database tests
+        run: python tests/api_smoke.py
+      - name: Selenium browser tests
+        run: python tests/selenium_smoke.py
+      - name: Database volume persistence test
+        run: python scripts/run.py persist
+      - name: Capture Docker evidence
+        if: always()
+        run: python scripts/run.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: reports/
+
+  # Stage 3: build the images and push them to Docker Hub.
+  push:
+    name: 3. Docker push (${{ matrix.image }})
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - {image: timepods-web, context: ./frontend}
+          - {image: timepods-api, context: .}
+          - {image: timepods-db, context: ./db}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.DOCKERHUB_USER }}/${{ matrix.image }}:latest
+            ${{ env.DOCKERHUB_USER }}/${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # Stage 4: pull the pushed images into a Kubernetes cluster and test the app.
+  # GitHub cannot reach a laptop, so this uses a temporary kind cluster.
+  deploy:
+    name: 4. Deploy to Kubernetes
+    needs: push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install -r tests/requirements.txt
+      - name: Create Kubernetes cluster
+        uses: helm/kind-action@v1
+        with: {cluster_name: timepods}
+      - name: Use the images built from this commit
+        run: |
+          sed -i "s/newTag: latest/newTag: ${GITHUB_SHA}/" k8s/kustomization.yaml
+          test "$(grep -c "newTag: ${GITHUB_SHA}" k8s/kustomization.yaml)" = 3
+      - name: Deploy the three tiers
+        run: python scripts/k8s.py deploy
+      - name: Test the application inside the cluster
+        run: |
+          kubectl -n timepods port-forward svc/web 8081:8081 > /tmp/port-forward.log 2>&1 &
+          for i in $(seq 30); do curl -fsS http://localhost:8081/healthz && break; sleep 2; done
+          python tests/api_smoke.py --url http://localhost:8081
+          python tests/selenium_smoke.py --url http://localhost:8081
+      - name: Show cluster state
+        if: always()
+        run: |
+          kubectl -n timepods get pods,svc,pvc -o wide
+          kubectl -n timepods logs deployment/api --tail=40

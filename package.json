@@ -1,0 +1,30 @@
+{
+  "name": "timepods-store",
+  "version": "1.0.0",
+  "description": "TimePods PERN store with a reproducible DevOps lab deployment",
+  "main": "backend/index.js",
+  "scripts": {
+    "dev": "node --watch backend/start.js",
+    "start": "node backend/start.js",
+    "db:setup": "node backend/scripts/bootstrap.js",
+    "check": "node --check backend/index.js && node --check backend/start.js"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "connect-pg-simple": "^10.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.1",
+    "express": "^5.1.0",
+    "express-session": "^1.18.2",
+    "helmet": "^8.1.0",
+    "morgan": "^1.10.0",
+    "pg": "^8.16.3"
+  },
+  "engines": {
+    "node": ">=22 <25"
+  }
+}
