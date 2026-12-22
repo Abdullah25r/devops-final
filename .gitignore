@@ -155,3 +155,5 @@ credentials.txt
 screenshots.pdf
 k8s/secret.yaml
 submission/
+# Personal study notes
+docs/VIVA_FINAL.md
